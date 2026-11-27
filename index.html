@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RL Bitcoin Trading Dashboard // Multimodal DRL Backtest Viewer</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #090d16;
+      --panel: #111827;
+      --border: #243044;
+      --text: #e5edf8;
+      --muted: #8fa1bd;
+      --accent: #f59e0b;
+      --blue: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: #0d1320;
+    }
+    .brand { font-weight: 700; font-size: 1.1rem; }
+    .brand span { color: var(--accent); }
+    .nav-links a {
+      color: var(--text);
+      text-decoration: none;
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      margin-left: 8px;
+    }
+    .nav-links a:hover { border-color: var(--accent); color: var(--accent); }
+    .container {
+      max-width: 1140px;
+      margin: 22px auto;
+      padding: 0 20px;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    @media (max-width: 820px) { .metrics { grid-template-columns: repeat(2, 1fr); } }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .label { font-size: 0.76rem; color: var(--muted); text-transform: uppercase; }
+    .val { font-size: 1.35rem; font-weight: 700; margin-top: 4px; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .btn-group button {
+      background: #0d1422;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.84rem;
+      margin-right: 6px;
+    }
+    .btn-group button.active, .btn-group button:hover {
+      color: var(--text);
+      border-color: var(--accent);
+      background: rgba(245, 158, 11, 0.12);
+    }
+    .chart-wrap { position: relative; height: 370px; width: 100%; }
+    .note {
+      margin-top: 14px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">BTC-DRL <span>Dashboard</span> // Multimodal Reinforcement Learning Showcase</div>
+    <div class="nav-links">
+      <a href="https://github.com/tn556/rl-bitcoin-trading-dashboard" target="_blank" rel="noopener">GitHub Repo</a>
+      <a href="https://huggingface.co/spaces/tnno/rl-bitcoin-trading-dashboard" target="_blank" rel="noopener">HF Space</a>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="metrics">
+      <div class="card">
+        <div class="label">Cumulative Return (Sample)</div>
+        <div class="val" id="mReturn" style="color: var(--green);">+28.4%</div>
+      </div>
+      <div class="card">
+        <div class="label">Sharpe Ratio</div>
+        <div class="val" id="mSharpe" style="color: var(--blue);">1.64</div>
+      </div>
+      <div class="card">
+        <div class="label">Max Drawdown</div>
+        <div class="val" id="mDd" style="color: var(--red);">-9.8%</div>
+      </div>
+      <div class="card">
+        <div class="label">Win Rate</div>
+        <div class="val" id="mWin">58.2%</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="controls">
+        <div>
+          <strong>Equity Curve & Benchmark Comparison</strong>
+          <div style="font-size:0.82rem; color:var(--muted);">
+            Interactive static preview for Vercel hosting (replace sample series with exported JSON/CSV metrics as needed)
+          </div>
+        </div>
+        <div class="btn-group">
+          <button id="btn30" class="active" onclick="setWindow(30, this)">30D</button>
+          <button id="btn60" onclick="setWindow(60, this)">60D</button>
+          <button id="btn90" onclick="setWindow(90, this)">90D</button>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="equityChart"></canvas>
+      </div>
+      <div class="note">
+        * Display metrics shown are illustrative sample series for lightweight static hosting. Full Python / Gymnasium / Stable-Baselines3 / MQL5 integration code is available in the repository.
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function generateSeries(days) {
+      const labels = [];
+      const drlCurve = [];
+      const hodlCurve = [];
+      let drlVal = 10000;
+      let hodlVal = 10000;
+      const start = new Date();
+      start.setDate(start.getDate() - days);
+
+      for (let i = 0; i < days; i++) {
+        const d = new Date(start);
+        d.setDate(start.getDate() + i);
+        labels.push(d.toISOString().slice(5, 10));
+
+        const wave = Math.sin(i * 0.25) * 0.011;
+        const noise = Math.cos(i * 0.7) * 0.008;
+        hodlVal = hodlVal * (1 + 0.0018 + wave + noise);
+        drlVal = drlVal * (1 + 0.0031 + wave * 0.65 + noise * 0.45);
+
+        drlCurve.push(Number(drlVal.toFixed(2)));
+        hodlCurve.push(Number(hodlVal.toFixed(2)));
+      }
+
+      const ret = (((drlCurve[drlCurve.length - 1] - drlCurve[0]) / drlCurve[0]) * 100).toFixed(1);
+      document.getElementById("mReturn").textContent = (ret >= 0 ? "+" : "") + ret + "%";
+      document.getElementById("mSharpe").textContent = days === 30 ? "1.72" : days === 60 ? "1.64" : "1.58";
+      document.getElementById("mDd").textContent = days === 30 ? "-6.4%" : days === 60 ? "-9.8%" : "-12.1%";
+      document.getElementById("mWin").textContent = days === 30 ? "60.0%" : days === 60 ? "58.2%" : "56.7%";
+
+      return { labels, drlCurve, hodlCurve };
+    }
+
+    const ctx = document.getElementById("equityChart").getContext("2d");
+    const initData = generateSeries(30);
+
+    const chart = new Chart(ctx, {
+      type: "line",
+      data: {
+        labels: initData.labels,
+        datasets: [
+          {
+            label: "DRL Agent Equity ($)",
+            data: initData.drlCurve,
+            borderColor: "#f59e0b",
+            backgroundColor: "rgba(245, 158, 11, 0.12)",
+            borderWidth: 2.2,
+            tension: 0.25,
+            pointRadius: 1.5
+          },
+          {
+            label: "Buy & Hold Benchmark ($)",
+            data: initData.hodlCurve,
+            borderColor: "#38bdf8",
+            backgroundColor: "rgba(56, 189, 248, 0.06)",
+            borderWidth: 1.8,
+            borderDash: [5, 5],
+            tension: 0.25,
+            pointRadius: 1.5
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        plugins: {
+          legend: { labels: { color: "#e5edf8" } }
+        },
+        scales: {
+          x: { ticks: { color: "#8fa1bd" }, grid: { color: "rgba(143,161,189,0.1)" } },
+          y: { ticks: { color: "#8fa1bd" }, grid: { color: "rgba(143,161,189,0.1)" } }
+        }
+      }
+    });
+
+    function setWindow(days, btn) {
+      document.querySelectorAll(".btn-group button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      const next = generateSeries(days);
+      chart.data.labels = next.labels;
+      chart.data.datasets[0].data = next.drlCurve;
+      chart.data.datasets[1].data = next.hodlCurve;
+      chart.update();
+    }
+  </script>
+</body>
+</html>
