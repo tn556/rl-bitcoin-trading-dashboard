@@ -1,0 +1,11 @@
+Metric,A2C,PPO
+BTC Final Balance ($),10872.34,11831.96
+BTC Sharpe (ann.),0.465,0.749
+BTC Sortino (ann.),0.749,1.228
+BTC MaxDD,-0.442,-0.182
+BTC Calmar,0.066,0.259
+Gold Final Balance ($),36288.52,11864.59
+Gold Sharpe (ann.),4.754,1.242
+Gold Sortino (ann.),5.617,3.135
+Gold MaxDD,-0.182,-0.156
+Gold Calmar,1.646,0.502
