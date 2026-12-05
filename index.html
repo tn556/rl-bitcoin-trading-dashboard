@@ -75,6 +75,12 @@
       gap: 12px;
       margin-bottom: 14px;
     }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
     .btn-group button {
       background: #0d1422;
       color: var(--muted);
@@ -83,12 +89,19 @@
       border-radius: 6px;
       cursor: pointer;
       font-size: 0.84rem;
-      margin-right: 6px;
     }
     .btn-group button.active, .btn-group button:hover {
       color: var(--text);
       border-color: var(--accent);
       background: rgba(245, 158, 11, 0.12);
+    }
+    .badge {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      background: #0d1422;
     }
     .chart-wrap { position: relative; height: 370px; width: 100%; }
     .note {
@@ -110,7 +123,7 @@
   <div class="container">
     <div class="metrics">
       <div class="card">
-        <div class="label">Cumulative Return (Sample)</div>
+        <div class="label" id="lblReturn">Cumulative Return (Sample)</div>
         <div class="val" id="mReturn" style="color: var(--green);">+28.4%</div>
       </div>
       <div class="card">
@@ -132,10 +145,12 @@
         <div>
           <strong>Equity Curve & Benchmark Comparison</strong>
           <div style="font-size:0.82rem; color:var(--muted);">
-            Interactive static preview for Vercel hosting (replace sample series with exported JSON/CSV metrics as needed)
+            Interactive static preview for GitHub Pages / Vercel hosting
           </div>
         </div>
         <div class="btn-group">
+          <span class="badge" id="dataSourceBadge">Sample Series</span>
+          <button id="btnFull" style="display:none;" onclick="useBacktestData(this)">Full Backtest</button>
           <button id="btn30" class="active" onclick="setWindow(30, this)">30D</button>
           <button id="btn60" onclick="setWindow(60, this)">60D</button>
           <button id="btn90" onclick="setWindow(90, this)">90D</button>
@@ -144,13 +159,15 @@
       <div class="chart-wrap">
         <canvas id="equityChart"></canvas>
       </div>
-      <div class="note">
-        * Display metrics shown are illustrative sample series for lightweight static hosting. Full Python / Gymnasium / Stable-Baselines3 / MQL5 integration code is available in the repository.
+      <div class="note" id="footerNote">
+        * Displays sample series by default; automatically loads <code>backtest_results.json</code> if present in the same folder. Full Python / Gymnasium / Stable-Baselines3 / MQL5 code is in the repository.
       </div>
     </div>
   </div>
 
   <script>
+    let exportedBacktest = null;
+
     function generateSeries(days) {
       const labels = [];
       const drlCurve = [];
@@ -175,12 +192,43 @@
       }
 
       const ret = (((drlCurve[drlCurve.length - 1] - drlCurve[0]) / drlCurve[0]) * 100).toFixed(1);
-      document.getElementById("mReturn").textContent = (ret >= 0 ? "+" : "") + ret + "%";
-      document.getElementById("mSharpe").textContent = days === 30 ? "1.72" : days === 60 ? "1.64" : "1.58";
-      document.getElementById("mDd").textContent = days === 30 ? "-6.4%" : days === 60 ? "-9.8%" : "-12.1%";
-      document.getElementById("mWin").textContent = days === 30 ? "60.0%" : days === 60 ? "58.2%" : "56.7%";
+      return {
+        labels,
+        drlCurve,
+        hodlCurve,
+        metrics: {
+          ret: (ret >= 0 ? "+" : "") + ret + "%",
+          sharpe: days === 30 ? "1.72" : days === 60 ? "1.64" : "1.58",
+          dd: days === 30 ? "-6.4%" : days === 60 ? "-9.8%" : "-12.1%",
+          win: days === 30 ? "60.0%" : days === 60 ? "58.2%" : "56.7%"
+        }
+      };
+    }
 
-      return { labels, drlCurve, hodlCurve };
+    function applySeriesToUI(series, isRealBacktest) {
+      document.getElementById("lblReturn").textContent = isRealBacktest
+        ? "Cumulative Return (Backtest)"
+        : "Cumulative Return (Sample)";
+      document.getElementById("mReturn").textContent = series.metrics.ret;
+      document.getElementById("mSharpe").textContent = series.metrics.sharpe;
+      document.getElementById("mDd").textContent = series.metrics.dd;
+      document.getElementById("mWin").textContent = series.metrics.win;
+
+      const badge = document.getElementById("dataSourceBadge");
+      if (isRealBacktest && exportedBacktest) {
+        badge.textContent = `${exportedBacktest.ticker || "BTC-USD"} · ${exportedBacktest.model_type || "DRL"}`;
+        badge.style.color = "#f59e0b";
+        badge.style.borderColor = "#f59e0b";
+      } else {
+        badge.textContent = "Sample Series";
+        badge.style.color = "#8fa1bd";
+        badge.style.borderColor = "#243044";
+      }
+
+      chart.data.labels = series.labels;
+      chart.data.datasets[0].data = series.drlCurve;
+      chart.data.datasets[1].data = series.hodlCurve;
+      chart.update();
     }
 
     const ctx = document.getElementById("equityChart").getContext("2d");
@@ -226,15 +274,48 @@
       }
     });
 
-    function setWindow(days, btn) {
+    applySeriesToUI(initData, false);
+
+    function setActiveButton(btn) {
       document.querySelectorAll(".btn-group button").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      const next = generateSeries(days);
-      chart.data.labels = next.labels;
-      chart.data.datasets[0].data = next.drlCurve;
-      chart.data.datasets[1].data = next.hodlCurve;
-      chart.update();
     }
+
+    function setWindow(days, btn) {
+      setActiveButton(btn);
+      applySeriesToUI(generateSeries(days), false);
+    }
+
+    function useBacktestData(btn) {
+      if (!exportedBacktest) return;
+      setActiveButton(btn);
+      const m = exportedBacktest.metrics || {};
+      const retNum = Number(m.cumulative_return_pct ?? 0);
+      applySeriesToUI({
+        labels: exportedBacktest.dates || [],
+        drlCurve: exportedBacktest.drl_equity || [],
+        hodlCurve: exportedBacktest.hodl_equity || [],
+        metrics: {
+          ret: (retNum >= 0 ? "+" : "") + retNum + "%",
+          sharpe: m.sharpe_ratio ?? "N/A",
+          dd: (m.max_drawdown_pct ?? 0) + "%",
+          win: (m.win_rate_pct ?? 0) + "%"
+        }
+      }, true);
+    }
+
+    fetch("./backtest_results.json")
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (!data || !Array.isArray(data.drl_equity) || data.drl_equity.length === 0) return;
+        exportedBacktest = data;
+        const fullBtn = document.getElementById("btnFull");
+        fullBtn.style.display = "inline-block";
+        useBacktestData(fullBtn);
+      })
+      .catch(() => {
+        // Keep sample series when opened via file:// or without backtest_results.json
+      });
   </script>
 </body>
 </html>
