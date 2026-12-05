@@ -1,0 +1,9 @@
+numpy>=1.24.0
+pandas>=2.0.0
+gymnasium>=0.29.0
+stable-baselines3>=2.2.0
+sb3-contrib>=2.2.0
+ta>=0.11.0
+yfinance>=0.2.36
+vaderSentiment>=3.3.2
+gradio>=4.0.0
